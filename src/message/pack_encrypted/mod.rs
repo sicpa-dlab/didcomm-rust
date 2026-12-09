@@ -195,6 +195,19 @@ impl Message {
             _ => {}
         }
 
+        // DIDComm v2.1: a receiver of authcrypt(sign(plaintext)) "MUST emit an error if
+        // the signer of the plaintext is different from the sender identified by the
+        // authcrypt layer".
+        match (from, sign_by) {
+            (Some(from), Some(sign_by)) if did_or_url(from).0 != did_or_url(sign_by).0 => {
+                Err(err_msg(
+                    ErrorKind::IllegalArgument,
+                    "`sign_by` value's DID is not equal to `from` value's DID",
+                ))?
+            }
+            _ => {}
+        }
+
         Ok(())
     }
 }
@@ -3001,5 +3014,37 @@ mod tests {
         let msg: Value = serde_json::from_str(msg).expect("Unable from_str");
         let exp_msg: Value = serde_json::from_str(exp_msg).expect("Unable from_str");
         assert_eq!(msg, exp_msg)
+    }
+
+    #[tokio::test]
+    async fn pack_encrypted_works_sign_by_differs_from() {
+        let did_resolver = ExampleDIDResolver::new(vec![
+            ALICE_DID_DOC.clone(),
+            BOB_DID_DOC.clone(),
+            CHARLIE_DID_DOC.clone(),
+        ]);
+
+        let secrets_resolver = ExampleSecretsResolver::new(ALICE_SECRETS.clone());
+
+        let res = MESSAGE_SIMPLE
+            .pack_encrypted(
+                BOB_DID,
+                ALICE_DID.into(),
+                CHARLIE_DID.into(),
+                &did_resolver,
+                &secrets_resolver,
+                &PackEncryptedOptions {
+                    forward: false,
+                    ..PackEncryptedOptions::default()
+                },
+            )
+            .await;
+
+        let err = res.expect_err("res is ok");
+        assert_eq!(err.kind(), ErrorKind::IllegalArgument);
+        assert_eq!(
+            format!("{}", err),
+            "Illegal argument: `sign_by` value's DID is not equal to `from` value's DID"
+        );
     }
 }

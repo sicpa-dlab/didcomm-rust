@@ -73,7 +73,7 @@ mod tests {
             json!("example-body"),
         )
         .to(String::from("did:unknown:bob"))
-        .from(ALICE_DID.to_owned())
+        .from(String::from("did:unknown:alice"))
         .finalize();
 
         let (cb, receiver) = PackResult::new();
