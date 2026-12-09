@@ -172,7 +172,7 @@ test.each([
     }),
     from: "did:example:unknown",
     to: BOB_DID,
-    signBy: ALICE_DID,
+    signBy: null,
     expError: "DID not resolved: Sender did not found",
   },
   {

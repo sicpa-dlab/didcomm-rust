@@ -123,6 +123,20 @@ impl Message {
             ))?;
         }
 
+        // DIDComm v2.1, Message Layer Addressing Consistency: "The `from` attribute
+        // in the plaintext message MUST match the signer's `kid` in a signed message."
+        match self.from {
+            Some(ref from) if from == did_or_url(sign_by).0 => {}
+            Some(_) => Err(err_msg(
+                ErrorKind::IllegalArgument,
+                "`message.from` value is not equal to `sign_by` value's DID",
+            ))?,
+            None => Err(err_msg(
+                ErrorKind::IllegalArgument,
+                "`message.from` must be set to `sign_by` value's DID for a signed message",
+            ))?,
+        }
+
         Ok(())
     }
 }
@@ -290,7 +304,10 @@ mod tests {
         let did_resolver = ExampleDIDResolver::new(vec![ALICE_DID_DOC.clone()]);
         let secrets_resolver = ExampleSecretsResolver::new(ALICE_SECRETS.clone());
 
-        let res = MESSAGE_SIMPLE
+        let mut msg = MESSAGE_SIMPLE.clone();
+        msg.from = Some("did:example:unknown".into());
+
+        let res = msg
             .pack_signed("did:example:unknown", &did_resolver, &secrets_resolver)
             .await;
 
@@ -459,5 +476,49 @@ mod tests {
             Some(&CHARLIE_SECRET_AUTH_KEY_ED25519.id)
         );
         assert_eq!(unpack_metadata.from_prior.as_ref(), Some(&*FROM_PRIOR_FULL));
+    }
+
+    #[tokio::test]
+    async fn pack_signed_works_sign_by_differs_from() {
+        let did_resolver =
+            ExampleDIDResolver::new(vec![ALICE_DID_DOC.clone(), CHARLIE_DID_DOC.clone()]);
+        let secrets_resolver =
+            ExampleSecretsResolver::new(vec![CHARLIE_SECRET_AUTH_KEY_ED25519.clone()]);
+
+        // MESSAGE_SIMPLE is from Alice.
+        let res = MESSAGE_SIMPLE
+            .pack_signed(
+                &CHARLIE_SECRET_AUTH_KEY_ED25519.id,
+                &did_resolver,
+                &secrets_resolver,
+            )
+            .await;
+
+        let err = res.expect_err("res is ok");
+        assert_eq!(err.kind(), ErrorKind::IllegalArgument);
+        assert_eq!(
+            format!("{}", err),
+            "Illegal argument: `message.from` value is not equal to `sign_by` value's DID"
+        );
+    }
+
+    #[tokio::test]
+    async fn pack_signed_works_no_from() {
+        let did_resolver = ExampleDIDResolver::new(vec![ALICE_DID_DOC.clone()]);
+        let secrets_resolver = ExampleSecretsResolver::new(ALICE_SECRETS.clone());
+
+        let mut msg = MESSAGE_SIMPLE.clone();
+        msg.from = None;
+
+        let res = msg
+            .pack_signed(ALICE_DID, &did_resolver, &secrets_resolver)
+            .await;
+
+        let err = res.expect_err("res is ok");
+        assert_eq!(err.kind(), ErrorKind::IllegalArgument);
+        assert_eq!(
+            format!("{}", err),
+            "Illegal argument: `message.from` must be set to `sign_by` value's DID for a signed message"
+        );
     }
 }

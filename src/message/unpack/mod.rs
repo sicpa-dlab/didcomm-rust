@@ -121,7 +121,38 @@ impl Message {
                 )
             })?;
 
+        Self::_validate_signer(&msg, &metadata)?;
+
         Ok((msg, metadata))
+    }
+
+    /// DIDComm v2.1: "The `from` attribute in the plaintext message MUST match the signer's
+    /// `kid` in a signed message", and for authcrypt(sign(plaintext)) receivers "MUST emit an
+    /// error if the signer of the plaintext is different from the sender identified by the
+    /// authcrypt layer".
+    fn _validate_signer(msg: &Message, metadata: &UnpackMetadata) -> Result<()> {
+        let signer = match metadata.sign_from {
+            Some(ref sign_from) => did_or_url(sign_from).0,
+            None => return Ok(()),
+        };
+
+        match msg.from {
+            Some(ref from) if did_or_url(from).0 == signer => {}
+            _ => Err(err_msg(
+                ErrorKind::Malformed,
+                "Signed message's `from` is not the signer's DID",
+            ))?,
+        }
+
+        match metadata.encrypted_from_kid {
+            Some(ref kid) if did_or_url(kid).0 != signer => Err(err_msg(
+                ErrorKind::Malformed,
+                "Signer of the plaintext is not the authcrypt sender",
+            ))?,
+            _ => {}
+        }
+
+        Ok(())
     }
 
     async fn _try_unwrap_forwarded_message<'dr, 'sr>(
@@ -2163,5 +2194,43 @@ mod test {
 
         assert_eq!(err.kind(), exp_err_kind);
         assert_eq!(format!("{}", err), exp_err_msg);
+    }
+
+    #[tokio::test]
+    async fn unpack_works_signer_differs_from() {
+        use crate::{
+            jws::{self, Algorithm},
+            test_vectors::CHARLIE_SECRET_AUTH_KEY_ED25519,
+            utils::crypto::{AsKnownKeyPair, KnownKeyPair},
+        };
+
+        let did_resolver = ExampleDIDResolver::new(vec![ALICE_DID_DOC.clone()]);
+
+        // A message from Alice, signed by Charlie: `pack_signed` refuses to make it.
+        let payload = MESSAGE_SIMPLE
+            .pack_plaintext(&did_resolver)
+            .await
+            .expect("Unable pack_plaintext");
+
+        let key = match CHARLIE_SECRET_AUTH_KEY_ED25519
+            .as_key_pair()
+            .expect("Unable as_key_pair")
+        {
+            KnownKeyPair::Ed25519(key) => key,
+            _ => panic!("Charlie's auth key is Ed25519"),
+        };
+
+        let signed = jws::sign(
+            payload.as_bytes(),
+            (&CHARLIE_SECRET_AUTH_KEY_ED25519.id, &key),
+            Algorithm::EdDSA,
+        )
+        .expect("Unable sign");
+
+        _verify_unpack_malformed(
+            &signed,
+            "Malformed: Signed message's `from` is not the signer's DID",
+        )
+        .await;
     }
 }

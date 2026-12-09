@@ -1,4 +1,5 @@
 import {
+  IMESSAGE_SIMPLE,
   MESSAGE_SIMPLE,
   ExampleDIDResolver,
   ALICE_DID_DOC,
@@ -72,7 +73,7 @@ test.each([
     case: "Signer DID not found",
     didResolver: new ExampleDIDResolver([ALICE_DID_DOC]),
     secretsResolver: new ExampleSecretsResolver(ALICE_SECRETS),
-    message: MESSAGE_SIMPLE,
+    message: new Message({ ...IMESSAGE_SIMPLE, from: "did:example:unknown" }),
     sign_by: "did:example:unknown",
     expError: "DID not resolved: Signer did not found",
   },
